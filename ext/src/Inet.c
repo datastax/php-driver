@@ -51,6 +51,9 @@ PHP_METHOD(Inet, __construct)
 }
 /* }}} */
 
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_tostring, 0, 0, IS_STRING, 0)
+ZEND_END_ARG_INFO()
+
 /* {{{ Inet::__toString() */
 PHP_METHOD(Inet, __toString)
 {
@@ -92,7 +95,7 @@ ZEND_END_ARG_INFO()
 
 static zend_function_entry php_driver_inet_methods[] = {
   PHP_ME(Inet, __construct, arginfo__construct, ZEND_ACC_CTOR|ZEND_ACC_PUBLIC)
-  PHP_ME(Inet, __toString, arginfo_none, ZEND_ACC_PUBLIC)
+  PHP_ME(Inet, __toString, arginfo_tostring, ZEND_ACC_PUBLIC)
   PHP_ME(Inet, type, arginfo_none, ZEND_ACC_PUBLIC)
   PHP_ME(Inet, address, arginfo_none, ZEND_ACC_PUBLIC)
   PHP_FE_END
@@ -101,13 +104,43 @@ static zend_function_entry php_driver_inet_methods[] = {
 static php_driver_value_handlers php_driver_inet_handlers;
 
 static HashTable *
-php_driver_inet_gc(zval *object, php5to7_zval_gc table, int *n TSRMLS_DC)
+php_driver_inet_gc(zend_object *object, zval **table, int *n)
 {
   *table = NULL;
   *n = 0;
+  #if PHP_VERSION_ID >= 80000
+  #if PHP_VERSION_ID >= 80000
+  return zend_std_get_properties(object);
+#else
+  return zend_std_get_properties(Z_OBJ_P(object) TSRMLS_CC);
+#endif
+#else
   return zend_std_get_properties(object TSRMLS_CC);
+#endif
 }
 
+#if PHP_VERSION_ID >= 80000
+static HashTable *
+php_driver_inet_properties(zend_object *object)
+{
+  char *string;
+  zval type;
+  zval address;
+
+  php_driver_inet *self = php_driver_inet_object_fetch(object);
+  HashTable *props = zend_std_get_properties(object);
+
+  type = php_driver_type_scalar(CASS_VALUE_TYPE_INET);
+  zend_hash_str_update(props, "type", sizeof("type") - 1, &type);
+
+  php_driver_format_address(self->inet, &string);
+  ZVAL_STRING(&address, string);
+  efree(string);
+  zend_hash_str_update(props, "address", sizeof("address") - 1, &address);
+
+  return props;
+}
+#else
 static HashTable *
 php_driver_inet_properties(zval *object TSRMLS_DC)
 {
@@ -116,7 +149,7 @@ php_driver_inet_properties(zval *object TSRMLS_DC)
   php5to7_zval address;
 
   php_driver_inet *self = PHP_DRIVER_GET_INET(object);
-  HashTable      *props = zend_std_get_properties(object TSRMLS_CC);
+  HashTable *props = zend_std_get_properties(object TSRMLS_CC);
 
   type = php_driver_type_scalar(CASS_VALUE_TYPE_INET TSRMLS_CC);
   PHP5TO7_ZEND_HASH_UPDATE(props, "type", sizeof("type"), PHP5TO7_ZVAL_MAYBE_P(type), sizeof(zval));
@@ -129,7 +162,9 @@ php_driver_inet_properties(zval *object TSRMLS_DC)
 
   return props;
 }
+#endif
 
+#if PHP_VERSION_ID < 80000
 static int
 php_driver_inet_compare(zval *obj1, zval *obj2 TSRMLS_DC)
 {
@@ -164,6 +199,7 @@ php_driver_inet_free(php5to7_zend_object_free *object TSRMLS_DC)
   zend_object_std_dtor(&self->zval TSRMLS_CC);
   PHP5TO7_MAYBE_EFREE(self);
 }
+#endif
 
 static php5to7_zend_object
 php_driver_inet_new(zend_class_entry *ce TSRMLS_DC)
@@ -171,7 +207,17 @@ php_driver_inet_new(zend_class_entry *ce TSRMLS_DC)
   php_driver_inet *self =
       PHP5TO7_ZEND_OBJECT_ECALLOC(inet, ce);
 
-  PHP5TO7_ZEND_OBJECT_INIT(inet, self, ce);
+  #if PHP_VERSION_ID >= 80000
+  zend_object_std_init(&self->std, ce);
+  object_properties_init(&self->std, ce);
+  self->std.handlers = &php_driver_inet_handlers.std;
+  return &self->std;
+#else
+  zend_object_std_init(&self->zval, ce);
+  object_properties_init(&self->zval, ce);
+  self->zval.handlers = &php_driver_inet_handlers;
+  return &self->zval;
+#endif
 }
 
 void php_driver_define_Inet(TSRMLS_D)
@@ -186,10 +232,14 @@ void php_driver_define_Inet(TSRMLS_D)
 #if PHP_VERSION_ID >= 50400
   php_driver_inet_handlers.std.get_gc          = php_driver_inet_gc;
 #endif
+#if PHP_VERSION_ID < 80000
   php_driver_inet_handlers.std.compare_objects = php_driver_inet_compare;
+#endif
   php_driver_inet_ce->ce_flags |= PHP5TO7_ZEND_ACC_FINAL;
   php_driver_inet_ce->create_object = php_driver_inet_new;
 
+  #if PHP_VERSION_ID < 80000
   php_driver_inet_handlers.hash_value = php_driver_inet_hash_value;
+#endif
   php_driver_inet_handlers.std.clone_obj = NULL;
 }

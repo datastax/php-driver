@@ -255,6 +255,26 @@ PHP_METHOD(Collection, rewind)
 }
 /* }}} */
 
+#if PHP_VERSION_ID >= 80100
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_count, 0, 0, IS_LONG, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_current, 0, 0, IS_MIXED, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_key, 0, 0, IS_MIXED, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_next, 0, 0, IS_VOID, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_valid, 0, 0, _IS_BOOL, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_rewind, 0, 0, IS_VOID, 0)
+ZEND_END_ARG_INFO()
+#endif
+
 /* {{{ Collection::remove(key) */
 PHP_METHOD(Collection, remove)
 {
@@ -298,13 +318,37 @@ static zend_function_entry php_driver_collection_methods[] = {
   PHP_ME(Collection, get, arginfo_index, ZEND_ACC_PUBLIC)
   PHP_ME(Collection, find, arginfo_value, ZEND_ACC_PUBLIC)
   /* Countable */
+#if PHP_VERSION_ID >= 80100
+  PHP_ME(Collection, count, arginfo_count, ZEND_ACC_PUBLIC)
+#else
   PHP_ME(Collection, count, arginfo_none, ZEND_ACC_PUBLIC)
+#endif
   /* Iterator */
+#if PHP_VERSION_ID >= 80100
+  PHP_ME(Collection, current, arginfo_current, ZEND_ACC_PUBLIC)
+#else
   PHP_ME(Collection, current, arginfo_none, ZEND_ACC_PUBLIC)
+#endif
+#if PHP_VERSION_ID >= 80100
+  PHP_ME(Collection, key, arginfo_key, ZEND_ACC_PUBLIC)
+#else
   PHP_ME(Collection, key, arginfo_none, ZEND_ACC_PUBLIC)
+#endif
+#if PHP_VERSION_ID >= 80100
+  PHP_ME(Collection, next, arginfo_next, ZEND_ACC_PUBLIC)
+#else
   PHP_ME(Collection, next, arginfo_none, ZEND_ACC_PUBLIC)
+#endif
+#if PHP_VERSION_ID >= 80100
+  PHP_ME(Collection, valid, arginfo_valid, ZEND_ACC_PUBLIC)
+#else
   PHP_ME(Collection, valid, arginfo_none, ZEND_ACC_PUBLIC)
+#endif
+#if PHP_VERSION_ID >= 80100
+  PHP_ME(Collection, rewind, arginfo_rewind, ZEND_ACC_PUBLIC)
+#else
   PHP_ME(Collection, rewind, arginfo_none, ZEND_ACC_PUBLIC)
+#endif
   PHP_ME(Collection, remove, arginfo_index, ZEND_ACC_PUBLIC)
   PHP_FE_END
 };
@@ -312,20 +356,36 @@ static zend_function_entry php_driver_collection_methods[] = {
 static php_driver_value_handlers php_driver_collection_handlers;
 
 static HashTable *
-php_driver_collection_gc(zval *object, php5to7_zval_gc table, int *n TSRMLS_DC)
+php_driver_collection_gc(zend_object *object, zval **table, int *n)
 {
   *table = NULL;
   *n = 0;
+  #if PHP_VERSION_ID >= 80000
+  return zend_std_get_properties(object);
+#else
   return zend_std_get_properties(object TSRMLS_CC);
+#endif
 }
 
+#if PHP_VERSION_ID >= 80000
+static HashTable *
+php_driver_collection_properties(zend_object *object)
+{
+  php5to7_zval values;
+  zval obj_zval;
+  ZVAL_OBJ(&obj_zval, object);
+
+  php_driver_collection  *self = PHP_DRIVER_GET_COLLECTION(&obj_zval);
+  HashTable             *props = zend_std_get_properties(object);
+#else
 static HashTable *
 php_driver_collection_properties(zval *object TSRMLS_DC)
 {
   php5to7_zval values;
 
   php_driver_collection  *self = PHP_DRIVER_GET_COLLECTION(object);
-  HashTable             *props = zend_std_get_properties(object TSRMLS_CC);
+  HashTable             *props = zend_std_get_properties(Z_OBJ_P(object) TSRMLS_CC);
+#endif
 
   PHP5TO7_ZEND_HASH_UPDATE(props,
                            "type", sizeof("type"),
@@ -340,6 +400,7 @@ php_driver_collection_properties(zval *object TSRMLS_DC)
   return props;
 }
 
+#if PHP_VERSION_ID < 80000
 static int
 php_driver_collection_compare(zval *obj1, zval *obj2 TSRMLS_DC)
 {
@@ -383,6 +444,7 @@ php_driver_collection_compare(zval *obj1, zval *obj2 TSRMLS_DC)
 
   return 0;
 }
+#endif
 
 static unsigned
 php_driver_collection_hash_value(zval *obj TSRMLS_DC)
@@ -413,7 +475,11 @@ php_driver_collection_free(php5to7_zend_object_free *object TSRMLS_DC)
   zend_hash_destroy(&self->values);
   PHP5TO7_ZVAL_MAYBE_DESTROY(self->type);
 
+#if PHP_VERSION_ID >= 80000
+  zend_object_std_dtor(&self->std);
+#else
   zend_object_std_dtor(&self->zval TSRMLS_CC);
+#endif
   PHP5TO7_MAYBE_EFREE(self);
 }
 
@@ -424,10 +490,18 @@ php_driver_collection_new(zend_class_entry *ce TSRMLS_DC)
       PHP5TO7_ZEND_OBJECT_ECALLOC(collection, ce);
 
   zend_hash_init(&self->values, 0, NULL, ZVAL_PTR_DTOR, 0);
-  self->dirty = 1;
-  PHP5TO7_ZVAL_UNDEF(self->type);
 
-  PHP5TO7_ZEND_OBJECT_INIT(collection, self, ce);
+#if PHP_VERSION_ID >= 80000
+  zend_object_std_init(&self->std, ce);
+  object_properties_init(&self->std, ce);
+  self->std.handlers = &php_driver_collection_handlers.std;
+  return &self->std;
+#else
+  zend_object_std_init(&self->zval, ce);
+  object_properties_init(&self->zval, ce);
+  self->zval.handlers = &php_driver_collection_handlers;
+  return &self->zval;
+#endif
 }
 
 void php_driver_define_Collection(TSRMLS_D)
@@ -442,11 +516,15 @@ void php_driver_define_Collection(TSRMLS_D)
 #if PHP_VERSION_ID >= 50400
   php_driver_collection_handlers.std.get_gc          = php_driver_collection_gc;
 #endif
+#if PHP_VERSION_ID < 80000
   php_driver_collection_handlers.std.compare_objects = php_driver_collection_compare;
+#endif
   php_driver_collection_ce->ce_flags |= PHP5TO7_ZEND_ACC_FINAL;
   php_driver_collection_ce->create_object = php_driver_collection_new;
-  zend_class_implements(php_driver_collection_ce TSRMLS_CC, 2, spl_ce_Countable, zend_ce_iterator);
-
+  zend_class_implements(php_driver_collection_ce TSRMLS_CC, 2, zend_ce_countable, zend_ce_iterator);
+  
+#if PHP_VERSION_ID < 80000
   php_driver_collection_handlers.hash_value = php_driver_collection_hash_value;
+#endif
   php_driver_collection_handlers.std.clone_obj = NULL;
 }

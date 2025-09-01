@@ -112,8 +112,13 @@ static zend_function_entry php_driver_default_schema_methods[] = {
 
 static zend_object_handlers php_driver_default_schema_handlers;
 
+#if PHP_VERSION_ID >= 80000
+static HashTable *
+php_driver_default_schema_properties(zend_object *object)
+#else
 static HashTable *
 php_driver_default_schema_properties(zval *object TSRMLS_DC)
+#endif
 {
   HashTable *props = zend_std_get_properties(object TSRMLS_CC);
 
@@ -126,7 +131,7 @@ php_driver_default_schema_compare(zval *obj1, zval *obj2 TSRMLS_DC)
   if (Z_OBJCE_P(obj1) != Z_OBJCE_P(obj2))
     return 1; /* different classes */
 
-  return Z_OBJ_HANDLE_P(obj1) != Z_OBJ_HANDLE_P(obj1);
+  return Z_OBJ_HANDLE_P(obj1) != Z_OBJ_HANDLE_P(obj2);
 }
 
 static void
@@ -139,7 +144,11 @@ php_driver_default_schema_free(php5to7_zend_object_free *object TSRMLS_DC)
     self->schema = NULL;
   }
 
+#if PHP_MAJOR_VERSION >= 7
+  zend_object_std_dtor((zend_object*)object TSRMLS_CC);
+#else
   zend_object_std_dtor(&self->zval TSRMLS_CC);
+#endif
   PHP5TO7_MAYBE_EFREE(self);
 }
 
@@ -165,7 +174,11 @@ void php_driver_define_DefaultSchema(TSRMLS_D)
   php_driver_default_schema_ce->create_object = php_driver_default_schema_new;
 
   memcpy(&php_driver_default_schema_handlers, zend_get_std_object_handlers(), sizeof(zend_object_handlers));
-  php_driver_default_schema_handlers.get_properties  = php_driver_default_schema_properties;
+  php_driver_default_schema_handlers.free_obj = php_driver_default_schema_free;
+  php_driver_default_schema_handlers.get_properties = php_driver_default_schema_properties;
+  /* compare_objects was removed in PHP 8 */
+#if PHP_VERSION_ID < 80000
   php_driver_default_schema_handlers.compare_objects = php_driver_default_schema_compare;
+#endif
   php_driver_default_schema_handlers.clone_obj = NULL;
 }

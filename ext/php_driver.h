@@ -42,9 +42,40 @@ typedef int pid_t;
 #  define LL_FORMAT "%lld"
 #endif
 
-#if PHP_VERSION_ID < 50600
-#  error PHP 5.6.0 or later is required in order to build the driver
+#if PHP_VERSION_ID < 80300
+#  error PHP 8.3.0 or later is required to build this extension
 #endif
+
+/* PHP 8.3+ compatibility */
+#ifndef ZEND_ACC_NOT_SERIALIZABLE
+#  define ZEND_ACC_NOT_SERIALIZABLE 0
+#endif
+#ifndef ZEND_ACC_NOT_CLONEABLE
+#  define ZEND_ACC_NOT_CLONEABLE 0
+#endif
+
+/* Define TSRMLS_* macros for PHP 8.0+ */
+#if PHP_VERSION_ID >= 80000
+# ifndef TSRMLS_D
+#   define TSRMLS_D
+#   define TSRMLS_DC
+#   define TSRMLS_C
+#   define TSRMLS_CC
+#   define TSRMLS_FETCH()
+#   define TSRMLS_SET_CTX(ctx)
+#   define TSRMLS_SET_CACHE(ptr)
+#   define TSRMLS_CACHE
+#   define TSRMLS_CACHE_DEFINE()
+#   define TSRMLS_CACHE_UPDATE()
+#   define TSRMLS_THREAD_SAFE_CACHE
+#   define TSRMLS_FETCH_FROM_CTX(ctx)
+#   define TSRMLS_CC_CC ,
+#   define TSRMLS_CACHE_UPDATE_IF_CHANGED()
+#   define TSRMLS_CACHE_DEFINE_INI_BOOL(name, default_value, on_modify, displayer, doc_root, arg_extra) \
+       REGISTER_INI_ENTRY_EX(name, default_value, on_modify, displayer, doc_root, arg_extra)
+# endif
+#endif
+
 
 #include <ext/spl/spl_iterators.h>
 #include <ext/spl/spl_exceptions.h>
@@ -101,8 +132,8 @@ typedef int pid_t;
 #define CURRENT_CPP_DRIVER_VERSION \
   CPP_DRIVER_VERSION(CASS_VERSION_MAJOR, CASS_VERSION_MINOR, CASS_VERSION_PATCH)
 
-#if PHP_MAJOR_VERSION >= 7
-#define php5to7_zend_register_internal_class_ex(ce, parent_ce) zend_register_internal_class_ex((ce), (parent_ce) TSRMLS_CC);
+#if PHP_VERSION_ID >= 80000
+#define php5to7_zend_register_internal_class_ex(ce, parent_ce) zend_register_internal_class_ex((ce), (parent_ce));
 
 typedef zval php5to7_zval;
 typedef zval *php5to7_zval_args;
@@ -117,9 +148,6 @@ typedef zend_object php5to7_zend_object_free;
 typedef zval **php5to7_zval_gc;
 typedef zval *php5to7_dtor;
 typedef size_t php5to7_size;
-#if ((PHP_MAJOR_VERSION == 7 && PHP_MINOR_VERSION >= 4) || PHP_MAJOR_VERSION > 7)
-  typedef unsigned long ulong;
-#endif
 
 static inline int
 php5to7_string_compare(php5to7_string s1, php5to7_string s2)
@@ -148,14 +176,11 @@ php5to7_string_compare(php5to7_string s1, php5to7_string s2)
 #define PHP5TO7_ZEND_OBJECT_INIT(type_name, self, ce) \
   PHP5TO7_ZEND_OBJECT_INIT_EX(type_name, type_name, self, ce)
 
-#define PHP5TO7_ZEND_OBJECT_INIT_EX(type_name, name, self, ce) do {             \
-  zend_object_std_init(&self->zval, ce TSRMLS_CC);                              \
-  ((zend_object_handlers *) &php_driver_##name##_handlers)->offset =             \
-        XtOffsetOf(php_driver_##type_name, zval);                                \
-  ((zend_object_handlers *) &php_driver_##name##_handlers)->free_obj =           \
-        php_driver_##name##_free;                                            \
-  self->zval.handlers = (zend_object_handlers *) &php_driver_##name##_handlers;  \
-  return &self->zval;                                                           \
+#define PHP5TO7_ZEND_OBJECT_INIT_EX(type_name, name, self, ce) do { \
+  zend_object_std_init(&self->std, ce); \
+  object_properties_init(&self->std, ce); \
+  self->std.handlers = &php_driver_##name##_handlers; \
+  return &self->std; \
 } while(0)
 
 #define PHP5TO7_MAYBE_EFREE(p) ((void)0)
@@ -176,21 +201,12 @@ php5to7_string_compare(php5to7_string s1, php5to7_string s2)
   ZEND_HASH_FOREACH_NUM_KEY_VAL(ht, _h, _val)
 
 #define PHP5TO7_ZEND_HASH_FOREACH_STR_KEY_VAL(ht, _key, _val) \
-  ZEND_HASH_FOREACH(ht, 0);                                   \
-  if (_p->key) {                                              \
-    (_key) = _p->key->val;                                    \
-  }  else {                                                   \
-    (_key) = NULL;                                            \
-  }                                                           \
-  _val = _z;
+  ZEND_HASH_FOREACH_STR_KEY_VAL(ht, _key, _val)
 
 #define PHP5TO7_ZEND_HASH_FOREACH_END(ht) ZEND_HASH_FOREACH_END()
 
 #define PHP5TO7_ZEND_HASH_GET_CURRENT_DATA(ht, res) \
   ((res = zend_hash_get_current_data((ht))) != NULL)
-
-#define PHP5TO7_ZEND_HASH_GET_CURRENT_DATA_EX(ht, res, pos) \
-  ((res = zend_hash_get_current_data_ex((ht), (pos))) != NULL)
 
 #define PHP5TO7_ZEND_HASH_GET_CURRENT_DATA_EX(ht, res, pos) \
   ((res = zend_hash_get_current_data_ex((ht), (pos))) != NULL)
@@ -229,7 +245,7 @@ php5to7_string_compare(php5to7_string s1, php5to7_string s2)
   zend_hash_copy((dst), (src), (copy_ctor_func_t) zval_add_ref);
 
 #define PHP5TO7_ZEND_HASH_SORT(ht, compare_func, renumber) \
-  zend_hash_sort(ht, compare_func, renumber TSRMLS_CC)
+  zend_hash_sort(ht, compare_func, renumber)
 
 #define PHP5TO7_ZEND_STRING_VAL(str) (str)->val
 #define PHP5TO7_ZEND_STRING_LEN(str) (str)->len
@@ -317,7 +333,8 @@ php5to7_string_compare(php5to7_string s1, php5to7_string s2)
   PHP5TO7_ZEND_OBJECT_INIT_EX(type_name, type_name, self, ce)
 
 #define PHP5TO7_ZEND_OBJECT_INIT_EX(type_name, name, self, ce) do {                                 \
-  zend_object_value retval;                                                                         \
+  zend_object_value retval;
+                                                                         \
   zend_object_std_init(&self->zval, ce TSRMLS_CC);                                                  \
   object_properties_init(&self->zval, ce);                                                          \
   retval.handle   = zend_objects_store_put(self,                                                    \
@@ -457,6 +474,7 @@ php5to7_string_compare(php5to7_string s1, php5to7_string s2)
 
 #endif /* PHP_MAJOR_VERSION >= 7 */
 
+
 extern zend_module_entry php_driver_module_entry;
 
 #define phpext_cassandra_ptr &php_driver_module_entry
@@ -471,18 +489,18 @@ zend_class_entry *exception_class(CassError rc);
 
 void throw_invalid_argument(zval *object,
                             const char *object_name,
-                            const char *expected_type TSRMLS_DC);
+                            const char *expected_type);
 
 #define INVALID_ARGUMENT(object, expected) \
 { \
-  throw_invalid_argument(object, #object, expected TSRMLS_CC); \
+  throw_invalid_argument(object, #object, expected); \
   return; \
 }
 
 #define INVALID_ARGUMENT_VALUE(object, expected, failed_value) \
-{ \
-  throw_invalid_argument(object, #object, expected TSRMLS_CC); \
-  return failed_value; \
+{\
+  throw_invalid_argument(object, #object, expected);\
+  return failed_value;\
 }
 
 #define ASSERT_SUCCESS_BLOCK(rc, block) \

@@ -28,22 +28,22 @@
 zend_class_entry *php_driver_bigint_ce = NULL;
 
 static int
-to_double(zval *result, php_driver_numeric *bigint TSRMLS_DC)
+to_double(zval *result, php_driver_numeric *bigint)
 {
   ZVAL_DOUBLE(result, (double) bigint->data.bigint.value);
   return SUCCESS;
 }
 
 static int
-to_long(zval *result, php_driver_numeric *bigint TSRMLS_DC)
+to_long(zval *result, php_driver_numeric *bigint)
 {
   if (bigint->data.bigint.value < (cass_int64_t) PHP5TO7_ZEND_LONG_MIN) {
-    zend_throw_exception_ex(php_driver_range_exception_ce, 0 TSRMLS_CC, "Value is too small");
+    zend_throw_exception_ex(php_driver_range_exception_ce, 0, "Value is too small");
     return FAILURE;
   }
 
   if (bigint->data.bigint.value > (cass_int64_t) PHP5TO7_ZEND_LONG_MAX) {
-    zend_throw_exception_ex(php_driver_range_exception_ce, 0 TSRMLS_CC, "Value is too big");
+    zend_throw_exception_ex(php_driver_range_exception_ce, 0, "Value is too big");
     return FAILURE;
   }
 
@@ -52,7 +52,7 @@ to_long(zval *result, php_driver_numeric *bigint TSRMLS_DC)
 }
 
 static int
-to_string(zval *result, php_driver_numeric *bigint TSRMLS_DC)
+to_string(zval *result, php_driver_numeric *bigint)
 {
   char *string;
   spprintf(&string, 0, LL_FORMAT, (long long int) bigint->data.bigint.value);
@@ -67,11 +67,11 @@ php_driver_bigint_init(INTERNAL_FUNCTION_PARAMETERS)
   php_driver_numeric *self;
   zval *value;
 
-  if (zend_parse_parameters(ZEND_NUM_ARGS() TSRMLS_CC, "z", &value) == FAILURE) {
+  if (zend_parse_parameters(ZEND_NUM_ARGS(), "z", &value) == FAILURE) {
     return;
   }
 
-  if (getThis() && instanceof_function(Z_OBJCE_P(getThis()), php_driver_bigint_ce TSRMLS_CC)) {
+  if (getThis() && instanceof_function(Z_OBJCE_P(getThis()), php_driver_bigint_ce)) {
     self = PHP_DRIVER_GET_NUMERIC(getThis());
   } else {
     object_init_ex(return_value, php_driver_bigint_ce);
@@ -84,25 +84,25 @@ php_driver_bigint_init(INTERNAL_FUNCTION_PARAMETERS)
     double double_value = Z_DVAL_P(value);
 
     if (double_value > INT64_MAX || double_value < INT64_MIN) {
-      zend_throw_exception_ex(php_driver_range_exception_ce, 0 TSRMLS_CC,
+      zend_throw_exception_ex(php_driver_range_exception_ce, 0,
         "value must be between " LL_FORMAT " and " LL_FORMAT ", %g given",
-        INT64_MIN, INT64_MAX, double_value);
+        (long long int) INT64_MIN, (long long int) INT64_MAX, double_value);
       return;
     }
 
     self->data.bigint.value = (cass_int64_t) Z_DVAL_P(value);
   } else if (Z_TYPE_P(value) == IS_STRING) {
     if (!php_driver_parse_bigint(Z_STRVAL_P(value), Z_STRLEN_P(value),
-                                    &self->data.bigint.value TSRMLS_CC)) {
+                                    &self->data.bigint.value)) {
       return;
     }
   } else if (Z_TYPE_P(value) == IS_OBJECT &&
-             instanceof_function(Z_OBJCE_P(value), php_driver_bigint_ce TSRMLS_CC)) {
+             instanceof_function(Z_OBJCE_P(value), php_driver_bigint_ce)) {
     php_driver_numeric *bigint = PHP_DRIVER_GET_NUMERIC(value);
     self->data.bigint.value = bigint->data.bigint.value;
   } else {
     INVALID_ARGUMENT(value, "a long, a double, a numeric string or a " \
-                            PHP_DRIVER_NAMESPACE "\\Bigint");
+                            PHP_DRIVER_NAMESPACE "\Bigint");
   }
 }
 
@@ -112,6 +112,9 @@ PHP_METHOD(Bigint, __construct)
   php_driver_bigint_init(INTERNAL_FUNCTION_PARAM_PASSTHRU);
 }
 /* }}} */
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_tostring, 0, 0, IS_STRING, 0)
+ZEND_END_ARG_INFO()
 
 /* {{{ Bigint::__toString() */
 PHP_METHOD(Bigint, __toString)
@@ -161,7 +164,7 @@ PHP_METHOD(Bigint, add)
 
     result->data.bigint.value = self->data.bigint.value + bigint->data.bigint.value;
   } else {
-    INVALID_ARGUMENT(num, "a " PHP_DRIVER_NAMESPACE "\\Bigint");
+    INVALID_ARGUMENT(num, "a " PHP_DRIVER_NAMESPACE "\Bigint");
   }
 }
 /* }}} */
@@ -186,7 +189,7 @@ PHP_METHOD(Bigint, sub)
 
     result->data.bigint.value = self->data.bigint.value - bigint->data.bigint.value;
   } else {
-    INVALID_ARGUMENT(num, "a " PHP_DRIVER_NAMESPACE "\\Bigint");
+    INVALID_ARGUMENT(num, "a " PHP_DRIVER_NAMESPACE "\Bigint");
   }
 }
 /* }}} */
@@ -211,7 +214,7 @@ PHP_METHOD(Bigint, mul)
 
     result->data.bigint.value = self->data.bigint.value * bigint->data.bigint.value;
   } else {
-    INVALID_ARGUMENT(num, "a " PHP_DRIVER_NAMESPACE "\\Bigint");
+    INVALID_ARGUMENT(num, "a " PHP_DRIVER_NAMESPACE "\Bigint");
   }
 }
 /* }}} */
@@ -235,13 +238,13 @@ PHP_METHOD(Bigint, div)
     result = PHP_DRIVER_GET_NUMERIC(return_value);
 
     if (bigint->data.bigint.value == 0) {
-      zend_throw_exception_ex(php_driver_divide_by_zero_exception_ce, 0 TSRMLS_CC, "Cannot divide by zero");
+      zend_throw_exception_ex(php_driver_divide_by_zero_exception_ce, 0, "Cannot divide by zero");
       return;
     }
 
     result->data.bigint.value = self->data.bigint.value / bigint->data.bigint.value;
   } else {
-    INVALID_ARGUMENT(num, "a " PHP_DRIVER_NAMESPACE "\\Bigint");
+    INVALID_ARGUMENT(num, "a " PHP_DRIVER_NAMESPACE "\Bigint");
   }
 }
 /* }}} */
@@ -265,13 +268,13 @@ PHP_METHOD(Bigint, mod)
     result = PHP_DRIVER_GET_NUMERIC(return_value);
 
     if (bigint->data.bigint.value == 0) {
-      zend_throw_exception_ex(php_driver_divide_by_zero_exception_ce, 0 TSRMLS_CC, "Cannot modulo by zero");
+      zend_throw_exception_ex(php_driver_divide_by_zero_exception_ce, 0, "Cannot modulo by zero");
       return;
     }
 
     result->data.bigint.value = self->data.bigint.value % bigint->data.bigint.value;
   } else {
-    INVALID_ARGUMENT(num, "a " PHP_DRIVER_NAMESPACE "\\Bigint");
+    INVALID_ARGUMENT(num, "a " PHP_DRIVER_NAMESPACE "\Bigint");
   }
 }
 /* }}} */
@@ -283,7 +286,7 @@ PHP_METHOD(Bigint, abs)
   php_driver_numeric *self = PHP_DRIVER_GET_NUMERIC(getThis());
 
   if (self->data.bigint.value == INT64_MIN) {
-    zend_throw_exception_ex(php_driver_range_exception_ce, 0 TSRMLS_CC, "Value doesn't exist");
+    zend_throw_exception_ex(php_driver_range_exception_ce, 0, "Value doesn't exist");
     return;
   }
 
@@ -312,7 +315,7 @@ PHP_METHOD(Bigint, sqrt)
   php_driver_numeric *self = PHP_DRIVER_GET_NUMERIC(getThis());
 
   if (self->data.bigint.value < 0) {
-    zend_throw_exception_ex(php_driver_range_exception_ce, 0 TSRMLS_CC,
+    zend_throw_exception_ex(php_driver_range_exception_ce, 0,
                             "Cannot take a square root of a negative number");
   }
 
@@ -373,7 +376,7 @@ ZEND_END_ARG_INFO()
 
 static zend_function_entry php_driver_bigint_methods[] = {
   PHP_ME(Bigint, __construct, arginfo__construct, ZEND_ACC_CTOR|ZEND_ACC_PUBLIC)
-  PHP_ME(Bigint, __toString, arginfo_none, ZEND_ACC_PUBLIC)
+  PHP_ME(Bigint, __toString, arginfo_tostring, ZEND_ACC_PUBLIC)
   PHP_ME(Bigint, type, arginfo_none, ZEND_ACC_PUBLIC)
   PHP_ME(Bigint, value, arginfo_none, ZEND_ACC_PUBLIC)
   PHP_ME(Bigint, add, arginfo_num, ZEND_ACC_PUBLIC)
@@ -394,34 +397,34 @@ static zend_function_entry php_driver_bigint_methods[] = {
 static php_driver_value_handlers php_driver_bigint_handlers;
 
 static HashTable *
-php_driver_bigint_gc(zval *object, php5to7_zval_gc table, int *n TSRMLS_DC)
+php_driver_bigint_gc(zend_object *object, zval **table, int *n)
 {
   *table = NULL;
   *n = 0;
-  return zend_std_get_properties(object TSRMLS_CC);
+  return zend_std_get_properties(object);
 }
 
 static HashTable *
-php_driver_bigint_properties(zval *object TSRMLS_DC)
+php_driver_bigint_properties(zend_object *object)
 {
-  php5to7_zval type;
-  php5to7_zval value;
+  zval type;
+  zval value;
 
-  php_driver_numeric *self = PHP_DRIVER_GET_NUMERIC(object);
-  HashTable         *props = zend_std_get_properties(object TSRMLS_CC);
+  php_driver_numeric *self = php_driver_numeric_object_fetch(object);
+  HashTable         *props = zend_std_get_properties(object);
 
-  type = php_driver_type_scalar(CASS_VALUE_TYPE_BIGINT TSRMLS_CC);
-  PHP5TO7_ZEND_HASH_UPDATE(props, "type", sizeof("type"), PHP5TO7_ZVAL_MAYBE_P(type), sizeof(zval));
+  type = php_driver_type_scalar(CASS_VALUE_TYPE_BIGINT);
+  zend_hash_str_update(props, "type", sizeof("type") - 1, &type);
 
-  PHP5TO7_ZVAL_MAYBE_MAKE(value);
-  to_string(PHP5TO7_ZVAL_MAYBE_P(value), self TSRMLS_CC);
-  PHP5TO7_ZEND_HASH_UPDATE(props, "value", sizeof("value"), PHP5TO7_ZVAL_MAYBE_P(value), sizeof(zval));
+  
+  to_string(&value, self);
+  zend_hash_str_update(props, "value", sizeof("value") - 1, &value);
 
   return props;
 }
 
 static int
-php_driver_bigint_compare(zval *obj1, zval *obj2 TSRMLS_DC)
+php_driver_bigint_compare(zval *obj1, zval *obj2)
 {
   php_driver_numeric *bigint1 = NULL;
   php_driver_numeric *bigint2 = NULL;
@@ -441,24 +444,24 @@ php_driver_bigint_compare(zval *obj1, zval *obj2 TSRMLS_DC)
 }
 
 static unsigned
-php_driver_bigint_hash_value(zval *obj TSRMLS_DC)
+php_driver_bigint_hash_value(zval *obj)
 {
   php_driver_numeric *self = PHP_DRIVER_GET_NUMERIC(obj);
   return (unsigned)(self->data.bigint.value ^ (self->data.bigint.value >> 32));
 }
 
 static int
-php_driver_bigint_cast(zval *object, zval *retval, int type TSRMLS_DC)
+php_driver_bigint_cast(zend_object *object, zval *retval, int type)
 {
-  php_driver_numeric *self = PHP_DRIVER_GET_NUMERIC(object);
+  php_driver_numeric *self = php_driver_numeric_object_fetch(object);
 
   switch (type) {
   case IS_LONG:
-      return to_long(retval, self TSRMLS_CC);
+      return to_long(retval, self);
   case IS_DOUBLE:
-      return to_double(retval, self TSRMLS_CC);
+      return to_double(retval, self);
   case IS_STRING:
-      return to_string(retval, self TSRMLS_CC);
+      return to_string(retval, self);
   default:
      return FAILURE;
   }
@@ -467,43 +470,50 @@ php_driver_bigint_cast(zval *object, zval *retval, int type TSRMLS_DC)
 }
 
 static void
-php_driver_bigint_free(php5to7_zend_object_free *object TSRMLS_DC)
+php_driver_bigint_free(zend_object *object)
 {
-  php_driver_numeric *self = PHP5TO7_ZEND_OBJECT_GET(numeric, object);
+  php_driver_numeric *self = php_driver_numeric_object_fetch(object);
 
-  zend_object_std_dtor(&self->zval TSRMLS_CC);
-  PHP5TO7_MAYBE_EFREE(self);
+  zend_object_std_dtor(&self->std);
 }
 
-static php5to7_zend_object
-php_driver_bigint_new(zend_class_entry *ce TSRMLS_DC)
+static zend_object*
+php_driver_bigint_new(zend_class_entry *ce)
 {
   php_driver_numeric *self =
-      PHP5TO7_ZEND_OBJECT_ECALLOC(numeric, ce);
+      (php_driver_numeric *) zend_object_alloc(sizeof(php_driver_numeric), ce);
 
   self->type = PHP_DRIVER_BIGINT;
 
-  PHP5TO7_ZEND_OBJECT_INIT_EX(numeric, bigint, self, ce);
+  zend_object_std_init(&self->std, ce);
+  object_properties_init(&self->std, ce);
+
+  self->std.handlers = &php_driver_bigint_handlers.std;
+
+  return &self->std;
 }
 
-void php_driver_define_Bigint(TSRMLS_D)
+void php_driver_define_Bigint(void)
 {
   zend_class_entry ce;
 
   INIT_CLASS_ENTRY(ce, PHP_DRIVER_NAMESPACE "\\Bigint", php_driver_bigint_methods);
-  php_driver_bigint_ce = zend_register_internal_class(&ce TSRMLS_CC);
-  zend_class_implements(php_driver_bigint_ce TSRMLS_CC, 2, php_driver_value_ce, php_driver_numeric_ce);
+  php_driver_bigint_ce = zend_register_internal_class(&ce);
+  zend_class_implements(php_driver_bigint_ce, 2, php_driver_value_ce, php_driver_numeric_ce);
   php_driver_bigint_ce->ce_flags     |= PHP5TO7_ZEND_ACC_FINAL;
   php_driver_bigint_ce->create_object = php_driver_bigint_new;
 
   memcpy(&php_driver_bigint_handlers, zend_get_std_object_handlers(), sizeof(zend_object_handlers));
-  php_driver_bigint_handlers.std.get_properties  = php_driver_bigint_properties;
+  php_driver_bigint_handlers.std.get_properties  = (zend_object_get_properties_t)php_driver_bigint_properties;
 #if PHP_VERSION_ID >= 50400
-  php_driver_bigint_handlers.std.get_gc          = php_driver_bigint_gc;
+  php_driver_bigint_handlers.std.get_gc          = (zend_object_get_gc_t)php_driver_bigint_gc;
 #endif
-  php_driver_bigint_handlers.std.compare_objects = php_driver_bigint_compare;
-  php_driver_bigint_handlers.std.cast_object     = php_driver_bigint_cast;
+  php_driver_bigint_handlers.std.compare = php_driver_bigint_compare;
+  php_driver_bigint_handlers.std.cast_object     = (zend_object_cast_t)php_driver_bigint_cast;
+  php_driver_bigint_handlers.std.free_obj        = php_driver_bigint_free;
 
+#if PHP_VERSION_ID < 80000
   php_driver_bigint_handlers.hash_value = php_driver_bigint_hash_value;
+#endif
   php_driver_bigint_handlers.std.clone_obj = NULL;
 }

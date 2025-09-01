@@ -16,10 +16,12 @@ if test -z "$PHP_CASSANDRA_FOUND_PHP_VERSION_NUMBER"; then
   AC_MSG_ERROR([failed to detect PHP version, please report])
 fi
 
-if test "$PHP_CASSANDRA_FOUND_PHP_VERSION_NUMBER" -lt "50600"; then
-  AC_MSG_ERROR([not supported. PHP version 5.6.0+ required (found $PHP_CASSANDRA_FOUND_PHP_VERSION)])
+if test "$PHP_CASSANDRA_FOUND_PHP_VERSION_NUMBER" -lt "80300"; then
+  AC_MSG_ERROR([not supported. PHP version 8.3.0 or higher is required (found $PHP_CASSANDRA_FOUND_PHP_VERSION)])
 else
   AC_MSG_RESULT([supported ($PHP_CASSANDRA_FOUND_PHP_VERSION)])
+  AC_MSG_CHECKING([for PHP 8.3+ compatibility])
+  AC_MSG_RESULT([PHP 8.3+ compatibility will be checked during compilation])
 fi
 
 if test -z "$PHP_UV"; then
@@ -302,7 +304,7 @@ if test "$PHP_CASSANDRA" != "no"; then
       AC_MSG_ERROR([Unable to load libcassandra])
     ],
     [
-      $ac_extra
+      $ac_extra -lssl -lcrypto -lz -luv -lm -lstdc++
     ]
   )
 

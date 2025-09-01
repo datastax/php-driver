@@ -123,44 +123,50 @@ static zend_function_entry php_driver_batch_statement_methods[] = {
 static zend_object_handlers php_driver_batch_statement_handlers;
 
 static HashTable *
-php_driver_batch_statement_properties(zval *object TSRMLS_DC)
+php_driver_batch_statement_properties(zend_object *object)
 {
-  HashTable *props = zend_std_get_properties(object TSRMLS_CC);
+  HashTable *props = zend_std_get_properties(object);
 
   return props;
 }
 
+#if PHP_VERSION_ID < 80000
 static int
 php_driver_batch_statement_compare(zval *obj1, zval *obj2 TSRMLS_DC)
 {
   if (Z_OBJCE_P(obj1) != Z_OBJCE_P(obj2))
     return 1; /* different classes */
 
-  return Z_OBJ_HANDLE_P(obj1) != Z_OBJ_HANDLE_P(obj1);
+  return Z_OBJ_HANDLE_P(obj1) != Z_OBJ_HANDLE_P(obj2);
 }
+#endif
 
 static void
-php_driver_batch_statement_free(php5to7_zend_object_free *object TSRMLS_DC)
+php_driver_batch_statement_free(zend_object *object)
 {
-  php_driver_statement *self = PHP5TO7_ZEND_OBJECT_GET(statement, object);
+  php_driver_statement *self = php_driver_statement_object_fetch(object);
 
   zend_hash_destroy(&self->data.batch.statements);
 
-  zend_object_std_dtor(&self->zval TSRMLS_CC);
-  PHP5TO7_MAYBE_EFREE(self);
+  zend_object_std_dtor(&self->std);
 }
 
-static php5to7_zend_object
-php_driver_batch_statement_new(zend_class_entry *ce TSRMLS_DC)
+static zend_object*
+php_driver_batch_statement_new(zend_class_entry *ce)
 {
   php_driver_statement *self =
-      PHP5TO7_ZEND_OBJECT_ECALLOC(statement, ce);
+      (php_driver_statement *) zend_object_alloc(sizeof(php_driver_statement), ce);
 
   self->type       = PHP_DRIVER_BATCH_STATEMENT;
   self->data.batch.type = CASS_BATCH_TYPE_LOGGED;
   zend_hash_init(&self->data.batch.statements, 0, NULL, (dtor_func_t) php_driver_batch_statement_entry_dtor, 0);
 
-  PHP5TO7_ZEND_OBJECT_INIT_EX(statement, batch_statement, self, ce);
+  zend_object_std_init(&self->std, ce);
+  object_properties_init(&self->std, ce);
+
+  self->std.handlers = &php_driver_batch_statement_handlers;
+
+  return &self->std;
 }
 
 void php_driver_define_BatchStatement(TSRMLS_D)
@@ -174,7 +180,9 @@ void php_driver_define_BatchStatement(TSRMLS_D)
   php_driver_batch_statement_ce->create_object = php_driver_batch_statement_new;
 
   memcpy(&php_driver_batch_statement_handlers, zend_get_std_object_handlers(), sizeof(zend_object_handlers));
-  php_driver_batch_statement_handlers.get_properties  = php_driver_batch_statement_properties;
+  php_driver_batch_statement_handlers.get_properties = php_driver_batch_statement_properties;
+#if PHP_VERSION_ID < 80000
   php_driver_batch_statement_handlers.compare_objects = php_driver_batch_statement_compare;
+#endif
   php_driver_batch_statement_handlers.clone_obj = NULL;
 }
