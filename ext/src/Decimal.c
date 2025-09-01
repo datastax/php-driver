@@ -112,12 +112,8 @@ from_double(php_driver_numeric *result, double value)
     mantissa >>= 1;
   }
 
-  /* There isn't any "long long" setter method  */
-#ifdef _WIN32
-  sprintf(mantissa_str, "%I64d", mantissa);
-#else
-  sprintf(mantissa_str, "%lld", mantissa);
-#endif
+  /* Use portable 64-bit printf format */
+  sprintf(mantissa_str, LL_FORMAT, (long long)mantissa);
   mpz_set_str(result->data.decimal.value, mantissa_str, 10);
 
   /* Change the sign if negative */
@@ -269,6 +265,9 @@ PHP_METHOD(Decimal, __construct)
   php_driver_decimal_init(INTERNAL_FUNCTION_PARAM_PASSTHRU);
 }
 /* }}} */
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_tostring, 0, 0, IS_STRING, 0)
+ZEND_END_ARG_INFO()
 
 /* {{{ Decimal::__toString() */
 PHP_METHOD(Decimal, __toString)
@@ -492,7 +491,7 @@ ZEND_END_ARG_INFO()
 
 static zend_function_entry php_driver_decimal_methods[] = {
   PHP_ME(Decimal, __construct, arginfo__construct, ZEND_ACC_CTOR|ZEND_ACC_PUBLIC)
-  PHP_ME(Decimal, __toString, arginfo_none, ZEND_ACC_PUBLIC)
+  PHP_ME(Decimal, __toString, arginfo_tostring, ZEND_ACC_PUBLIC)
   PHP_ME(Decimal, type, arginfo_none, ZEND_ACC_PUBLIC)
   PHP_ME(Decimal, value, arginfo_none, ZEND_ACC_PUBLIC)
   PHP_ME(Decimal, scale, arginfo_none, ZEND_ACC_PUBLIC)
@@ -511,12 +510,35 @@ static zend_function_entry php_driver_decimal_methods[] = {
 
 static php_driver_value_handlers php_driver_decimal_handlers;
 
+#if PHP_VERSION_ID >= 80000
+static HashTable*
+php_driver_decimal_gc(zend_object *object, zval **table, int *n)
+{
+  *table = NULL;
+  *n = 0;
+  return zend_std_get_properties(object);
+}
+
+static HashTable*
+php_driver_decimal_properties(zend_object *object)
+{
+  char* string;
+  int string_len;
+  php5to7_zval type;
+  php5to7_zval value;
+  php5to7_zval scale;
+  zval obj_zval;
+  ZVAL_OBJ(&obj_zval, object);
+
+  php_driver_numeric *self = PHP_DRIVER_GET_NUMERIC(&obj_zval);
+  HashTable *props = zend_std_get_properties(object);
+#else
 static HashTable*
 php_driver_decimal_gc(zval *object, php5to7_zval_gc table, int *n TSRMLS_DC)
 {
   *table = NULL;
   *n = 0;
-  return zend_std_get_properties(object TSRMLS_CC);
+  return zend_std_get_properties(Z_OBJ_P(object) TSRMLS_CC);
 }
 
 static HashTable*
@@ -529,7 +551,8 @@ php_driver_decimal_properties(zval *object TSRMLS_DC)
   php5to7_zval scale;
 
   php_driver_numeric *self = PHP_DRIVER_GET_NUMERIC(object);
-  HashTable         *props = zend_std_get_properties(object TSRMLS_CC);
+  HashTable *props = zend_std_get_properties(Z_OBJ_P(object) TSRMLS_CC);
+#endif
 
   type = php_driver_type_scalar(CASS_VALUE_TYPE_DECIMAL TSRMLS_CC);
   PHP5TO7_ZEND_HASH_UPDATE(props, "type", sizeof("type"), PHP5TO7_ZVAL_MAYBE_P(type), sizeof(zval));
@@ -547,6 +570,7 @@ php_driver_decimal_properties(zval *object TSRMLS_DC)
   return props;
 }
 
+#if PHP_VERSION_ID < 80000
 static int
 php_driver_decimal_compare(zval *obj1, zval *obj2 TSRMLS_DC)
 {
@@ -567,6 +591,7 @@ php_driver_decimal_compare(zval *obj1, zval *obj2 TSRMLS_DC)
     return 1;
   }
 }
+#endif
 
 static unsigned
 php_driver_decimal_hash_value(zval *obj TSRMLS_DC)
@@ -575,6 +600,28 @@ php_driver_decimal_hash_value(zval *obj TSRMLS_DC)
   return php_driver_mpz_hash((unsigned)self->data.decimal.scale, self->data.decimal.value);
 }
 
+#if PHP_VERSION_ID >= 80000
+static int
+php_driver_decimal_cast_object(zend_object *object, zval *retval, int type)
+{
+  zval obj_zv;
+  ZVAL_OBJ(&obj_zv, object);
+  php_driver_numeric *self = PHP_DRIVER_GET_NUMERIC(&obj_zv);
+
+  switch (type) {
+  case IS_LONG:
+      return to_long(retval, self TSRMLS_CC);
+  case IS_DOUBLE:
+      return to_double(retval, self TSRMLS_CC);
+  case IS_STRING:
+      return to_string(retval, self TSRMLS_CC);
+  default:
+     return FAILURE;
+  }
+
+  return SUCCESS;
+}
+#else
 static int
 php_driver_decimal_cast(zval *object, zval *retval, int type TSRMLS_DC)
 {
@@ -593,17 +640,26 @@ php_driver_decimal_cast(zval *object, zval *retval, int type TSRMLS_DC)
 
   return SUCCESS;
 }
+#endif
 
+#if PHP_VERSION_ID >= 80000
+static void php_driver_decimal_free_obj(zend_object *object)
+{
+  php_driver_numeric *self = php_driver_numeric_object_fetch(object);
+  mpz_clear(self->data.decimal.value);
+  zend_object_std_dtor(object);
+}
+#else
 static void
 php_driver_decimal_free(php5to7_zend_object_free *object TSRMLS_DC)
 {
   php_driver_numeric *self = PHP5TO7_ZEND_OBJECT_GET(numeric, object);
 
   mpz_clear(self->data.decimal.value);
-
   zend_object_std_dtor(&self->zval TSRMLS_CC);
   PHP5TO7_MAYBE_EFREE(self);
 }
+#endif
 
 static php5to7_zend_object
 php_driver_decimal_new(zend_class_entry *ce TSRMLS_DC)
@@ -615,7 +671,17 @@ php_driver_decimal_new(zend_class_entry *ce TSRMLS_DC)
   self->data.decimal.scale = 0;
   mpz_init(self->data.decimal.value);
 
-  PHP5TO7_ZEND_OBJECT_INIT_EX(numeric, decimal, self, ce);
+  #if PHP_VERSION_ID >= 80000
+  zend_object_std_init(&self->std, ce);
+  object_properties_init(&self->std, ce);
+  self->std.handlers = &php_driver_decimal_handlers.std;
+  return &self->std;
+#else
+  zend_object_std_init(&self->zval, ce);
+  object_properties_init(&self->zval, ce);
+  self->zval.handlers = &php_driver_decimal_handlers;
+  return &self->zval;
+#endif
 }
 
 void php_driver_define_Decimal(TSRMLS_D)
@@ -633,8 +699,16 @@ void php_driver_define_Decimal(TSRMLS_D)
 #if PHP_VERSION_ID >= 50400
   php_driver_decimal_handlers.std.get_gc          = php_driver_decimal_gc;
 #endif
+#if PHP_VERSION_ID < 80000
   php_driver_decimal_handlers.std.compare_objects = php_driver_decimal_compare;
+#endif
+  /* Assign cast and free handlers based on PHP version */
+#if PHP_VERSION_ID >= 80000
+  php_driver_decimal_handlers.std.cast_object     = php_driver_decimal_cast_object;
+  php_driver_decimal_handlers.std.free_obj        = php_driver_decimal_free_obj;
+#else
   php_driver_decimal_handlers.std.cast_object     = php_driver_decimal_cast;
+#endif
 
   php_driver_decimal_handlers.hash_value = php_driver_decimal_hash_value;
   php_driver_decimal_handlers.std.clone_obj = NULL;

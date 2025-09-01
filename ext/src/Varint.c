@@ -110,6 +110,9 @@ PHP_METHOD(Varint, __construct)
 }
 /* }}} */
 
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_tostring, 0, 0, IS_STRING, 0)
+ZEND_END_ARG_INFO()
+
 /* {{{ Varint::__toString() */
 PHP_METHOD(Varint, __toString)
 {
@@ -352,7 +355,7 @@ ZEND_END_ARG_INFO()
 
 static zend_function_entry php_driver_varint_methods[] = {
   PHP_ME(Varint, __construct, arginfo__construct, ZEND_ACC_CTOR|ZEND_ACC_PUBLIC)
-  PHP_ME(Varint, __toString, arginfo_none, ZEND_ACC_PUBLIC)
+  PHP_ME(Varint, __toString, arginfo_tostring, ZEND_ACC_PUBLIC)
   PHP_ME(Varint, type, arginfo_none, ZEND_ACC_PUBLIC)
   PHP_ME(Varint, value, arginfo_none, ZEND_ACC_PUBLIC)
   PHP_ME(Varint, add, arginfo_num, ZEND_ACC_PUBLIC)
@@ -370,14 +373,50 @@ static zend_function_entry php_driver_varint_methods[] = {
 
 static php_driver_value_handlers php_driver_varint_handlers;
 
+#if PHP_VERSION_ID >= 80000
 static HashTable *
-php_driver_varint_gc(zval *object, php5to7_zval_gc table, int *n TSRMLS_DC)
+php_driver_varint_gc(zend_object *object, zval **table, int *n)
+{
+  *table = NULL;
+  *n = 0;
+  return zend_std_get_properties(object);
+}
+#else
+static HashTable *
+php_driver_varint_gc(zval *object, zval **table, int *n)
 {
   *table = NULL;
   *n = 0;
   return zend_std_get_properties(object TSRMLS_CC);
 }
+#endif
 
+#if PHP_VERSION_ID >= 80000
+static HashTable *
+php_driver_varint_properties(zend_object *object)
+{
+  char *string;
+  int string_len;
+  zval type;
+  zval value;
+  zval obj_zval;
+  ZVAL_OBJ(&obj_zval, object);
+
+  php_driver_numeric *self = PHP_DRIVER_GET_NUMERIC(&obj_zval);
+  HashTable *props = zend_std_get_properties(object);
+
+  php_driver_format_integer(self->data.varint.value, &string, &string_len);
+
+  type = php_driver_type_scalar(CASS_VALUE_TYPE_VARINT);
+  zend_hash_str_update(props, "type", sizeof("type") - 1, &type);
+
+  ZVAL_STRINGL(&value, string, string_len);
+  efree(string);
+  zend_hash_str_update(props, "value", sizeof("value") - 1, &value);
+
+  return props;
+}
+#else
 static HashTable *
 php_driver_varint_properties(zval *object TSRMLS_DC)
 {
@@ -387,7 +426,7 @@ php_driver_varint_properties(zval *object TSRMLS_DC)
   php5to7_zval value;
 
   php_driver_numeric *self = PHP_DRIVER_GET_NUMERIC(object);
-  HashTable         *props = zend_std_get_properties(object TSRMLS_CC);
+  HashTable *props = zend_std_get_properties(object TSRMLS_CC);
 
   php_driver_format_integer(self->data.varint.value, &string, &string_len);
 
@@ -401,7 +440,9 @@ php_driver_varint_properties(zval *object TSRMLS_DC)
 
   return props;
 }
+#endif
 
+#if PHP_VERSION_ID < 80000
 static int
 php_driver_varint_compare(zval *obj1, zval *obj2 TSRMLS_DC)
 {
@@ -416,6 +457,7 @@ php_driver_varint_compare(zval *obj1, zval *obj2 TSRMLS_DC)
 
   return mpz_cmp(varint1->data.varint.value, varint2->data.varint.value);
 }
+#endif
 
 static unsigned
 php_driver_varint_hash_value(zval *obj TSRMLS_DC)
@@ -443,6 +485,7 @@ php_driver_varint_cast(zval *object, zval *retval, int type TSRMLS_DC)
   return SUCCESS;
 }
 
+#if PHP_VERSION_ID < 80000
 static void
 php_driver_varint_free(php5to7_zend_object_free *object TSRMLS_DC)
 {
@@ -450,9 +493,14 @@ php_driver_varint_free(php5to7_zend_object_free *object TSRMLS_DC)
 
   mpz_clear(self->data.varint.value);
 
+  #if PHP_VERSION_ID >= 80000
+  zend_object_std_dtor(&self->std);
+#else
   zend_object_std_dtor(&self->zval TSRMLS_CC);
+#endif
   PHP5TO7_MAYBE_EFREE(self);
 }
+#endif
 
 static php5to7_zend_object
 php_driver_varint_new(zend_class_entry *ce TSRMLS_DC)
@@ -462,7 +510,17 @@ php_driver_varint_new(zend_class_entry *ce TSRMLS_DC)
 
   mpz_init(self->data.varint.value);
 
-  PHP5TO7_ZEND_OBJECT_INIT_EX(numeric, varint, self, ce);
+  #if PHP_VERSION_ID >= 80000
+  zend_object_std_init(&self->std, ce);
+  object_properties_init(&self->std, ce);
+  self->std.handlers = &php_driver_varint_handlers.std;
+  return &self->std;
+#else
+  zend_object_std_init(&self->zval, ce);
+  object_properties_init(&self->zval, ce);
+  self->zval.handlers = &php_driver_varint_handlers;
+  return &self->zval;
+#endif
 }
 
 void php_driver_define_Varint(TSRMLS_D)
@@ -480,7 +538,9 @@ void php_driver_define_Varint(TSRMLS_D)
 #if PHP_VERSION_ID >= 50400
   php_driver_varint_handlers.std.get_gc          = php_driver_varint_gc;
 #endif
+#if PHP_VERSION_ID < 80000
   php_driver_varint_handlers.std.compare_objects = php_driver_varint_compare;
+#endif
   php_driver_varint_handlers.std.cast_object = php_driver_varint_cast;
 
   php_driver_varint_handlers.hash_value = php_driver_varint_hash_value;

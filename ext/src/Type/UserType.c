@@ -89,7 +89,7 @@ PHP_METHOD(TypeUserType, name)
   self = PHP_DRIVER_GET_TYPE(getThis());
 
   if (!self->data.udt.type_name)
-    RETURN_NULL();
+    RETURN_STRING("");
 
   PHP5TO7_RETVAL_STRING(self->data.udt.type_name);
 }
@@ -131,7 +131,7 @@ PHP_METHOD(TypeUserType, keyspace)
   self = PHP_DRIVER_GET_TYPE(getThis());
 
   if (!self->data.udt.keyspace)
-    RETURN_NULL();
+    RETURN_STRING("");
 
   PHP5TO7_RETVAL_STRING(self->data.udt.keyspace);
 }
@@ -231,6 +231,30 @@ PHP_METHOD(TypeUserType, create)
   }
 }
 
+#if PHP_VERSION_ID >= 80100
+/* Constructors cannot have return types; use separate untyped arginfo */
+ZEND_BEGIN_ARG_INFO_EX(arginfo_ctor_none, 0, 0, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_OBJ_INFO_EX(arginfo_with_name, 0, 1, PHP_DRIVER_NAMESPACE "\\Type\\UserType", 0)
+  ZEND_ARG_TYPE_INFO(0, name, IS_STRING, 0)
+ZEND_END_ARG_INFO()
+
+/* name() and keyspace() now return non-null string to match base Type::name(): string */
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_string, 0, 0, IS_STRING, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_OBJ_INFO_EX(arginfo_with_keyspace, 0, 1, PHP_DRIVER_NAMESPACE "\\Type\\UserType", 0)
+  ZEND_ARG_TYPE_INFO(0, keyspace, IS_STRING, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_array, 0, 0, IS_ARRAY, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_OBJ_INFO_EX(arginfo_create_udt_value, 0, 0, PHP_DRIVER_NAMESPACE "\\UserTypeValue", 0)
+  ZEND_ARG_INFO(0, value)
+ZEND_END_ARG_INFO()
+#else
 ZEND_BEGIN_ARG_INFO_EX(arginfo_none, 0, ZEND_RETURN_VALUE, 0)
 ZEND_END_ARG_INFO()
 
@@ -245,8 +269,19 @@ ZEND_END_ARG_INFO()
 ZEND_BEGIN_ARG_INFO_EX(arginfo_keyspace, 0, ZEND_RETURN_VALUE, 1)
   ZEND_ARG_INFO(0, keyspace)
 ZEND_END_ARG_INFO()
+#endif
 
 static zend_function_entry php_driver_type_user_type_methods[] = {
+#if PHP_VERSION_ID >= 80100
+  PHP_ME(TypeUserType, __construct,  arginfo_ctor_none,       ZEND_ACC_PRIVATE)
+  PHP_ME(TypeUserType, withName,     arginfo_with_name,       ZEND_ACC_PUBLIC)
+  PHP_ME(TypeUserType, name,         arginfo_string,          ZEND_ACC_PUBLIC)
+  PHP_ME(TypeUserType, withKeyspace, arginfo_with_keyspace,   ZEND_ACC_PUBLIC)
+  PHP_ME(TypeUserType, keyspace,     arginfo_string,          ZEND_ACC_PUBLIC)
+  PHP_ME(TypeUserType, __toString,   arginfo_string,          ZEND_ACC_PUBLIC)
+  PHP_ME(TypeUserType, types,        arginfo_array,           ZEND_ACC_PUBLIC)
+  PHP_ME(TypeUserType, create,       arginfo_create_udt_value,ZEND_ACC_PUBLIC)
+#else
   PHP_ME(TypeUserType, __construct,  arginfo_none,     ZEND_ACC_PRIVATE)
   PHP_ME(TypeUserType, withName,     arginfo_name,     ZEND_ACC_PUBLIC)
   PHP_ME(TypeUserType, name,         arginfo_none,     ZEND_ACC_PUBLIC)
@@ -255,19 +290,44 @@ static zend_function_entry php_driver_type_user_type_methods[] = {
   PHP_ME(TypeUserType, __toString,   arginfo_none,     ZEND_ACC_PUBLIC)
   PHP_ME(TypeUserType, types,        arginfo_none,     ZEND_ACC_PUBLIC)
   PHP_ME(TypeUserType, create,       arginfo_value,    ZEND_ACC_PUBLIC)
+#endif
   PHP_FE_END
 };
 
 static zend_object_handlers php_driver_type_user_type_handlers;
 
 static HashTable *
-php_driver_type_user_type_gc(zval *object, php5to7_zval_gc table, int *n TSRMLS_DC)
+php_driver_type_user_type_gc(zend_object *object, zval **table, int *n)
 {
   *table = NULL;
   *n = 0;
+  #if PHP_VERSION_ID >= 80000
+  return zend_std_get_properties(object);
+#else
   return zend_std_get_properties(object TSRMLS_CC);
+#endif
 }
 
+#if PHP_VERSION_ID >= 80000
+static HashTable *
+php_driver_type_user_type_properties(zend_object *object)
+{
+  zval types;
+  zval obj_zval;
+  ZVAL_OBJ(&obj_zval, object);
+
+  php_driver_type *self  = PHP_DRIVER_GET_TYPE(&obj_zval);
+  HashTable      *props = zend_std_get_properties(object);
+
+  array_init(&types);
+  zend_hash_copy(Z_ARRVAL(types), &self->data.udt.types, (copy_ctor_func_t) zval_add_ref);
+  zend_hash_str_update(props,
+                       "types", sizeof("types") - 1,
+                       &types);
+
+  return props;
+}
+#else
 static HashTable *
 php_driver_type_user_type_properties(zval *object TSRMLS_DC)
 {
@@ -285,6 +345,7 @@ php_driver_type_user_type_properties(zval *object TSRMLS_DC)
 
   return props;
 }
+#endif
 
 static int
 php_driver_type_user_type_compare(zval *obj1, zval *obj2 TSRMLS_DC)
@@ -305,7 +366,11 @@ php_driver_type_user_type_free(php5to7_zend_object_free *object TSRMLS_DC)
   if (self->data.udt.type_name) efree(self->data.udt.type_name);
   zend_hash_destroy(&self->data.udt.types);
 
+  #if PHP_VERSION_ID >= 80000
+  zend_object_std_dtor(&self->std);
+#else
   zend_object_std_dtor(&self->zval TSRMLS_CC);
+#endif
   PHP5TO7_MAYBE_EFREE(self);
 }
 
@@ -329,11 +394,17 @@ void php_driver_define_TypeUserType(TSRMLS_D)
   INIT_CLASS_ENTRY(ce, PHP_DRIVER_NAMESPACE "\\Type\\UserType", php_driver_type_user_type_methods);
   php_driver_type_user_type_ce = php5to7_zend_register_internal_class_ex(&ce, php_driver_type_ce);
   memcpy(&php_driver_type_user_type_handlers, zend_get_std_object_handlers(), sizeof(zend_object_handlers));
-  php_driver_type_user_type_handlers.get_properties  = php_driver_type_user_type_properties;
+  php_driver_type_user_type_handlers.get_properties = php_driver_type_user_type_properties;
 #if PHP_VERSION_ID >= 50400
-  php_driver_type_user_type_handlers.get_gc          = php_driver_type_user_type_gc;
+  php_driver_type_user_type_handlers.get_gc = php_driver_type_user_type_gc;
 #endif
+  #if PHP_VERSION_ID >= 80000
+  php_driver_type_user_type_handlers.compare = php_driver_type_user_type_compare;
+  php_driver_type_user_type_handlers.free_obj = php_driver_type_user_type_free;
+#else
   php_driver_type_user_type_handlers.compare_objects = php_driver_type_user_type_compare;
+  php_driver_type_user_type_handlers.free_obj = php_driver_type_user_type_free;
+#endif
   php_driver_type_user_type_ce->ce_flags     |= PHP5TO7_ZEND_ACC_FINAL;
   php_driver_type_user_type_ce->create_object = php_driver_type_user_type_new;
 }

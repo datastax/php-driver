@@ -45,7 +45,7 @@ php_driver_uuid_init(INTERNAL_FUNCTION_PARAMETERS)
   } else {
     if (cass_uuid_from_string(value, &self->uuid) != CASS_OK) {
       zend_throw_exception_ex(php_driver_invalid_argument_exception_ce, 0 TSRMLS_CC,
-                              "Invalid UUID: '%.*s'", value_len, value);
+                              "Invalid UUID: '%.*s'", (int)value_len, value);
       return;
     }
   }
@@ -57,6 +57,9 @@ PHP_METHOD(Uuid, __construct)
   php_driver_uuid_init(INTERNAL_FUNCTION_PARAM_PASSTHRU);
 }
 /* }}} */
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_tostring, 0, 0, IS_STRING, 0)
+ZEND_END_ARG_INFO()
 
 /* {{{ Uuid::__toString() */
 PHP_METHOD(Uuid, __toString)
@@ -108,7 +111,7 @@ ZEND_END_ARG_INFO()
 
 static zend_function_entry php_driver_uuid_methods[] = {
   PHP_ME(Uuid, __construct, arginfo__construct, ZEND_ACC_CTOR|ZEND_ACC_PUBLIC)
-  PHP_ME(Uuid, __toString, arginfo_none, ZEND_ACC_PUBLIC)
+  PHP_ME(Uuid, __toString, arginfo_tostring, ZEND_ACC_PUBLIC)
   PHP_ME(Uuid, type, arginfo_none, ZEND_ACC_PUBLIC)
   PHP_ME(Uuid, uuid, arginfo_none, ZEND_ACC_PUBLIC)
   PHP_ME(Uuid, version, arginfo_none, ZEND_ACC_PUBLIC)
@@ -117,14 +120,52 @@ static zend_function_entry php_driver_uuid_methods[] = {
 
 static php_driver_value_handlers php_driver_uuid_handlers;
 
+#if PHP_VERSION_ID >= 80000
 static HashTable *
-php_driver_uuid_gc(zval *object, php5to7_zval_gc table, int *n TSRMLS_DC)
+php_driver_uuid_gc(zend_object *object, zval **table, int *n)
+{
+  *table = NULL;
+  *n = 0;
+  return zend_std_get_properties(object);
+}
+#else
+static HashTable *
+php_driver_uuid_gc(zval *object, zval **table, int *n)
 {
   *table = NULL;
   *n = 0;
   return zend_std_get_properties(object TSRMLS_CC);
 }
+#endif
 
+#if PHP_VERSION_ID >= 80000
+static HashTable *
+php_driver_uuid_properties(zend_object *object)
+{
+  char string[CASS_UUID_STRING_LENGTH];
+  zval type;
+  zval uuid;
+  zval version;
+  zval obj_zval;
+  ZVAL_OBJ(&obj_zval, object);
+
+  php_driver_uuid *self = PHP_DRIVER_GET_UUID(&obj_zval);
+  HashTable *props = zend_std_get_properties(object);
+
+  cass_uuid_string(self->uuid, string);
+
+  type = php_driver_type_scalar(CASS_VALUE_TYPE_UUID);
+  zend_hash_str_update(props, "type", sizeof("type") - 1, &type);
+
+  ZVAL_STRING(&uuid, string);
+  zend_hash_str_update(props, "uuid", sizeof("uuid") - 1, &uuid);
+
+  ZVAL_LONG(&version, (long) cass_uuid_version(self->uuid));
+  zend_hash_str_update(props, "version", sizeof("version") - 1, &version);
+
+  return props;
+}
+#else
 static HashTable *
 php_driver_uuid_properties(zval *object TSRMLS_DC)
 {
@@ -134,7 +175,7 @@ php_driver_uuid_properties(zval *object TSRMLS_DC)
   php5to7_zval version;
 
   php_driver_uuid *self = PHP_DRIVER_GET_UUID(object);
-  HashTable      *props = zend_std_get_properties(object TSRMLS_CC);
+  HashTable *props = zend_std_get_properties(object TSRMLS_CC);
 
   cass_uuid_string(self->uuid, string);
 
@@ -151,7 +192,9 @@ php_driver_uuid_properties(zval *object TSRMLS_DC)
 
   return props;
 }
+#endif
 
+#if PHP_VERSION_ID < 80000
 static int
 php_driver_uuid_compare(zval *obj1, zval *obj2 TSRMLS_DC)
 {
@@ -171,6 +214,7 @@ php_driver_uuid_compare(zval *obj1, zval *obj2 TSRMLS_DC)
 
   return 0;
 }
+#endif
 
 static unsigned
 php_driver_uuid_hash_value(zval *obj TSRMLS_DC)
@@ -181,14 +225,20 @@ php_driver_uuid_hash_value(zval *obj TSRMLS_DC)
 
 }
 
+#if PHP_VERSION_ID < 80000
 static void
 php_driver_uuid_free(php5to7_zend_object_free *object TSRMLS_DC)
 {
   php_driver_uuid *self = PHP5TO7_ZEND_OBJECT_GET(uuid, object);
 
+  #if PHP_VERSION_ID >= 80000
+  zend_object_std_dtor(&self->std);
+#else
   zend_object_std_dtor(&self->zval TSRMLS_CC);
+#endif
   PHP5TO7_MAYBE_EFREE(self);
 }
+#endif
 
 static php5to7_zend_object
 php_driver_uuid_new(zend_class_entry *ce TSRMLS_DC)
@@ -196,7 +246,17 @@ php_driver_uuid_new(zend_class_entry *ce TSRMLS_DC)
   php_driver_uuid *self =
       PHP5TO7_ZEND_OBJECT_ECALLOC(uuid, ce);
 
-  PHP5TO7_ZEND_OBJECT_INIT(uuid, self, ce);
+  #if PHP_VERSION_ID >= 80000
+  zend_object_std_init(&self->std, ce);
+  object_properties_init(&self->std, ce);
+  self->std.handlers = &php_driver_uuid_handlers.std;
+  return &self->std;
+#else
+  zend_object_std_init(&self->zval, ce);
+  object_properties_init(&self->zval, ce);
+  self->zval.handlers = &php_driver_uuid_handlers;
+  return &self->zval;
+#endif
 }
 
 void
@@ -212,10 +272,13 @@ php_driver_define_Uuid(TSRMLS_D)
 #if PHP_VERSION_ID >= 50400
   php_driver_uuid_handlers.std.get_gc          = php_driver_uuid_gc;
 #endif
+#if PHP_VERSION_ID < 80000
   php_driver_uuid_handlers.std.compare_objects = php_driver_uuid_compare;
+#endif
   php_driver_uuid_ce->ce_flags |= PHP5TO7_ZEND_ACC_FINAL;
   php_driver_uuid_ce->create_object = php_driver_uuid_new;
-
+#if PHP_VERSION_ID < 80000
   php_driver_uuid_handlers.hash_value = php_driver_uuid_hash_value;
+#endif
   php_driver_uuid_handlers.std.clone_obj = NULL;
 }

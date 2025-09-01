@@ -38,11 +38,12 @@ mv build/lib/libcassandra_static.a build/lib/libcassandra.a
 popd
 
 echo "Compiling and installing the extension..."
+pushd $basedir
 phpize
-
 echo ./configure --with-cassandra=$builddir --with-libdir=lib
-LIBS="-lssl -lz -luv -lm -lstdc++" LDFLAGS="-L$builddir/lib" ./configure --with-cassandra=$builddir --with-libdir=lib
+LIBS="-lssl -lcrypto -lz -luv -lm -lstdc++" LDFLAGS="-L$builddir/lib" ./configure --with-cassandra=$builddir --with-libdir=lib
 make
 make install
+popd
 
 rm -Rf /tmp/php-driver-installation

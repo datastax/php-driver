@@ -149,6 +149,9 @@ PHP_METHOD(Duration, __construct)
   php_driver_duration_init(INTERNAL_FUNCTION_PARAM_PASSTHRU);
 }
 
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_tostring, 0, 0, IS_STRING, 0)
+ZEND_END_ARG_INFO()
+
 PHP_METHOD(Duration, __toString)
 {
   char* rep;
@@ -219,12 +222,30 @@ static zend_function_entry php_driver_duration_methods[] = {
   PHP_ME(Duration, months, arginfo_none, ZEND_ACC_PUBLIC)
   PHP_ME(Duration, days, arginfo_none, ZEND_ACC_PUBLIC)
   PHP_ME(Duration, nanos, arginfo_none, ZEND_ACC_PUBLIC)
-  PHP_ME(Duration, __toString, arginfo_none, ZEND_ACC_PUBLIC)
+  PHP_ME(Duration, __toString, arginfo_tostring, ZEND_ACC_PUBLIC)
   PHP_FE_END
 };
 
 static php_driver_value_handlers php_driver_duration_handlers;
 
+#if PHP_VERSION_ID >= 80000
+static HashTable *
+php_driver_duration_properties(zend_object *object)
+{
+  HashTable *props = zend_std_get_properties(object);
+  php_driver_duration *self = php_driver_duration_object_fetch(object);
+
+  zval wrapped_months, wrapped_days, wrapped_nanos;
+  ZVAL_LONG(&wrapped_months, self->months);
+  ZVAL_LONG(&wrapped_days, self->days);
+  ZVAL_LONG(&wrapped_nanos, self->nanos);
+  zend_hash_str_update(props, "months", sizeof("months") - 1, &wrapped_months);
+  zend_hash_str_update(props, "days", sizeof("days") - 1, &wrapped_days);
+  zend_hash_str_update(props, "nanos", sizeof("nanos") - 1, &wrapped_nanos);
+
+  return props;
+}
+#else
 static HashTable *
 php_driver_duration_properties(zval *object TSRMLS_DC)
 {
@@ -244,7 +265,9 @@ php_driver_duration_properties(zval *object TSRMLS_DC)
 
   return props;
 }
+#endif
 
+#if PHP_VERSION_ID < 80000
 static int
 php_driver_duration_compare(zval *obj1, zval *obj2 TSRMLS_DC)
 {
@@ -277,6 +300,7 @@ php_driver_duration_compare(zval *obj1, zval *obj2 TSRMLS_DC)
 
   return (left->nanos == right->nanos) ? 0 : 1;
 }
+#endif
 
 static unsigned
 php_driver_duration_hash_value(zval *obj TSRMLS_DC)
@@ -291,6 +315,7 @@ php_driver_duration_hash_value(zval *obj TSRMLS_DC)
   return hashv;
 }
 
+#if PHP_VERSION_ID < 80000
 static void
 php_driver_duration_free(php5to7_zend_object_free *object TSRMLS_DC)
 {
@@ -298,15 +323,30 @@ php_driver_duration_free(php5to7_zend_object_free *object TSRMLS_DC)
 
   /* Clean up */
 
+  #if PHP_VERSION_ID >= 80000
+  zend_object_std_dtor(&self->std);
+#else
   zend_object_std_dtor(&self->zval TSRMLS_CC);
+#endif
   PHP5TO7_MAYBE_EFREE(self);
 }
+#endif
 
 static php5to7_zend_object
 php_driver_duration_new(zend_class_entry *ce TSRMLS_DC)
 {
   php_driver_duration *self = PHP5TO7_ZEND_OBJECT_ECALLOC(duration, ce);
-  PHP5TO7_ZEND_OBJECT_INIT(duration, self, ce);
+  #if PHP_VERSION_ID >= 80000
+  zend_object_std_init(&self->std, ce);
+  object_properties_init(&self->std, ce);
+  self->std.handlers = &php_driver_duration_handlers.std;
+  return &self->std;
+#else
+  zend_object_std_init(&self->zval, ce);
+  object_properties_init(&self->zval, ce);
+  self->zval.handlers = &php_driver_duration_handlers;
+  return &self->zval;
+#endif
 }
 
 void php_driver_define_Duration(TSRMLS_D)
@@ -322,7 +362,9 @@ void php_driver_define_Duration(TSRMLS_D)
 
   memcpy(&php_driver_duration_handlers, zend_get_std_object_handlers(), sizeof(zend_object_handlers));
   php_driver_duration_handlers.std.get_properties  = php_driver_duration_properties;
+#if PHP_VERSION_ID < 80000
   php_driver_duration_handlers.std.compare_objects = php_driver_duration_compare;
+#endif
 
   php_driver_duration_handlers.hash_value = php_driver_duration_hash_value;
   php_driver_duration_handlers.std.clone_obj = NULL;

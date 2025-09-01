@@ -103,7 +103,7 @@ PHP_METHOD(Date, toDateTime)
   datetime_obj = zend_object_store_get_object(datetime TSRMLS_CC);
 #endif
 
-  str_len = spprintf(&str, 0, "%lld",
+  str_len = spprintf(&str, 0, "%" LL_FORMAT "d",
                      cass_date_time_to_epoch(self->date,
                                              time_obj != NULL ? time_obj->time : 0));
   php_date_initialize(datetime_obj, str, str_len, "U", NULL, 0 TSRMLS_CC);
@@ -124,11 +124,19 @@ PHP_METHOD(Date, fromDateTime)
     return;
   }
 
+#if PHP_VERSION_ID >= 80000
+  zend_call_method_with_0_params(Z_OBJ_P(zdatetime),
+                                 php_date_get_date_ce(),
+                                 NULL,
+                                 "gettimestamp",
+                                 &retval);
+#else
   zend_call_method_with_0_params(PHP5TO7_ZVAL_MAYBE_ADDR_OF(zdatetime),
                                  php_date_get_date_ce(),
                                  NULL,
                                  "gettimestamp",
                                  &retval);
+#endif
 
   if (!PHP5TO7_ZVAL_IS_UNDEF(retval) &&
       Z_TYPE_P(PHP5TO7_ZVAL_MAYBE_P(retval)) == IS_LONG) {
@@ -142,6 +150,9 @@ PHP_METHOD(Date, fromDateTime)
 /* }}} */
 
 
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_tostring, 0, 0, IS_STRING, 0)
+ZEND_END_ARG_INFO()
+
 /* {{{ Date::__toString() */
 PHP_METHOD(Date, __toString)
 {
@@ -154,7 +165,7 @@ PHP_METHOD(Date, __toString)
 
   self = PHP_DRIVER_GET_DATE(getThis());
 
-  spprintf(&ret, 0, PHP_DRIVER_NAMESPACE "\\Date(seconds=%lld)", cass_date_time_to_epoch(self->date, 0));
+  spprintf(&ret, 0, PHP_DRIVER_NAMESPACE "\\Date(seconds=%\" LL_FORMAT \"d)", cass_date_time_to_epoch(self->date, 0));
   PHP5TO7_RETVAL_STRING(ret);
   efree(ret);
 }
@@ -181,28 +192,44 @@ static zend_function_entry php_driver_date_methods[] = {
   PHP_ME(Date, seconds, arginfo_none, ZEND_ACC_PUBLIC)
   PHP_ME(Date, toDateTime, arginfo_time, ZEND_ACC_PUBLIC)
   PHP_ME(Date, fromDateTime, arginfo_datetime, ZEND_ACC_PUBLIC|ZEND_ACC_STATIC)
-  PHP_ME(Date, __toString, arginfo_none, ZEND_ACC_PUBLIC)
+  PHP_ME(Date, __toString, arginfo_tostring, ZEND_ACC_PUBLIC)
   PHP_FE_END
 };
 
 static php_driver_value_handlers php_driver_date_handlers;
 
 static HashTable *
-php_driver_date_gc(zval *object, php5to7_zval_gc table, int *n TSRMLS_DC)
+php_driver_date_gc(zend_object *object, zval **table, int *n)
 {
   *table = NULL;
   *n = 0;
+#if PHP_VERSION_ID >= 80000
+  return zend_std_get_properties(object);
+#else
   return zend_std_get_properties(object TSRMLS_CC);
+#endif
 }
 
+#if PHP_VERSION_ID >= 80000
+static HashTable *
+php_driver_date_properties(zend_object *object)
+#else
 static HashTable *
 php_driver_date_properties(zval *object TSRMLS_DC)
+#endif
 {
   php5to7_zval type;
   php5to7_zval seconds;
 
+#if PHP_VERSION_ID >= 80000
+  zval obj_zval;
+  ZVAL_OBJ(&obj_zval, object);
+  php_driver_date *self = PHP_DRIVER_GET_DATE(&obj_zval);
+  HashTable *props = zend_std_get_properties(object);
+#else
   php_driver_date *self = PHP_DRIVER_GET_DATE(object);
   HashTable *props = zend_std_get_properties(object TSRMLS_CC);
+#endif
 
   type = php_driver_type_scalar(CASS_VALUE_TYPE_DATE TSRMLS_CC);
   PHP5TO7_ZEND_HASH_UPDATE(props, "type", sizeof("type"), PHP5TO7_ZVAL_MAYBE_P(type), sizeof(zval));
@@ -214,6 +241,7 @@ php_driver_date_properties(zval *object TSRMLS_DC)
   return props;
 }
 
+#if PHP_VERSION_ID < 80000
 static int
 php_driver_date_compare(zval *obj1, zval *obj2 TSRMLS_DC)
 {
@@ -227,6 +255,7 @@ php_driver_date_compare(zval *obj1, zval *obj2 TSRMLS_DC)
 
   return PHP_DRIVER_COMPARE(date1->date, date2->date);
 }
+#endif
 
 static unsigned
 php_driver_date_hash_value(zval *obj TSRMLS_DC)
@@ -235,6 +264,7 @@ php_driver_date_hash_value(zval *obj TSRMLS_DC)
   return 31 * 17 + self->date;
 }
 
+#if PHP_VERSION_ID < 80000
 static void
 php_driver_date_free(php5to7_zend_object_free *object TSRMLS_DC)
 {
@@ -243,6 +273,7 @@ php_driver_date_free(php5to7_zend_object_free *object TSRMLS_DC)
   zend_object_std_dtor(&self->zval TSRMLS_CC);
   PHP5TO7_MAYBE_EFREE(self);
 }
+#endif
 
 static php5to7_zend_object
 php_driver_date_new(zend_class_entry *ce TSRMLS_DC)
@@ -252,7 +283,17 @@ php_driver_date_new(zend_class_entry *ce TSRMLS_DC)
 
   self->date = 0;
 
-  PHP5TO7_ZEND_OBJECT_INIT(date, self, ce);
+#if PHP_VERSION_ID >= 80000
+  zend_object_std_init(&self->std, ce);
+  object_properties_init(&self->std, ce);
+  self->std.handlers = &php_driver_date_handlers.std;
+  return &self->std;
+#else
+  zend_object_std_init(&self->zval, ce);
+  object_properties_init(&self->zval, ce);
+  self->zval.handlers = &php_driver_date_handlers;
+  return &self->zval;
+#endif
 }
 
 void php_driver_define_Date(TSRMLS_D)
@@ -267,9 +308,12 @@ void php_driver_define_Date(TSRMLS_D)
 #if PHP_VERSION_ID >= 50400
   php_driver_date_handlers.std.get_gc          = php_driver_date_gc;
 #endif
+#if PHP_VERSION_ID < 80000
   php_driver_date_handlers.std.compare_objects = php_driver_date_compare;
+#endif
   php_driver_date_ce->ce_flags |= PHP5TO7_ZEND_ACC_FINAL;
   php_driver_date_ce->create_object = php_driver_date_new;
-
+#if PHP_VERSION_ID < 80000
   php_driver_date_handlers.hash_value = php_driver_date_hash_value;
+#endif
 }

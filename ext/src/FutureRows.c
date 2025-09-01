@@ -102,13 +102,19 @@ static zend_function_entry php_driver_future_rows_methods[] = {
 
 static zend_object_handlers php_driver_future_rows_handlers;
 
+#if PHP_VERSION_ID >= 80000
+static HashTable *
+php_driver_future_rows_properties(zend_object *object)
+{
+  return zend_std_get_properties(object);
+}
+#else
 static HashTable *
 php_driver_future_rows_properties(zval *object TSRMLS_DC)
 {
-  HashTable *props = zend_std_get_properties(object TSRMLS_CC);
-
-  return props;
+  return zend_std_get_properties(object TSRMLS_CC);
 }
+#endif
 
 static int
 php_driver_future_rows_compare(zval *obj1, zval *obj2 TSRMLS_DC)
@@ -116,7 +122,7 @@ php_driver_future_rows_compare(zval *obj1, zval *obj2 TSRMLS_DC)
   if (Z_OBJCE_P(obj1) != Z_OBJCE_P(obj2))
     return 1; /* different classes */
 
-  return Z_OBJ_HANDLE_P(obj1) != Z_OBJ_HANDLE_P(obj1);
+  return Z_OBJ_HANDLE_P(obj1) != Z_OBJ_HANDLE_P(obj2);
 }
 
 static void
@@ -134,7 +140,11 @@ php_driver_future_rows_free(php5to7_zend_object_free *object TSRMLS_DC)
     cass_future_free(self->future);
   }
 
+#if PHP_VERSION_ID >= 80000
+  zend_object_std_dtor(&self->std);
+#else
   zend_object_std_dtor(&self->zval TSRMLS_CC);
+#endif
   PHP5TO7_MAYBE_EFREE(self);
 }
 
@@ -164,7 +174,11 @@ void php_driver_define_FutureRows(TSRMLS_D)
   php_driver_future_rows_ce->create_object = php_driver_future_rows_new;
 
   memcpy(&php_driver_future_rows_handlers, zend_get_std_object_handlers(), sizeof(zend_object_handlers));
-  php_driver_future_rows_handlers.get_properties  = php_driver_future_rows_properties;
+  php_driver_future_rows_handlers.get_properties = php_driver_future_rows_properties;
+#if PHP_VERSION_ID < 80000
   php_driver_future_rows_handlers.compare_objects = php_driver_future_rows_compare;
+#else
+  /* PHP 8+: do not set compare_objects; use default */
+#endif
   php_driver_future_rows_handlers.clone_obj = NULL;
 }

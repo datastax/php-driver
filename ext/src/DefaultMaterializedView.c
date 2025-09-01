@@ -578,17 +578,30 @@ static zend_function_entry php_driver_default_materialized_view_methods[] = {
 static zend_object_handlers php_driver_default_materialized_view_handlers;
 
 static HashTable *
-php_driver_type_default_materialized_view_gc(zval *object, php5to7_zval_gc table, int *n TSRMLS_DC)
+php_driver_type_default_materialized_view_gc(zend_object *object, zval **table, int *n)
 {
   *table = NULL;
   *n = 0;
+  #if PHP_VERSION_ID >= 80000
+  return zend_std_get_properties(object);
+#else
   return zend_std_get_properties(object TSRMLS_CC);
+#endif
 }
 
+#if PHP_VERSION_ID >= 80000
+static HashTable *
+php_driver_default_materialized_view_properties(zend_object *object)
+#else
 static HashTable *
 php_driver_default_materialized_view_properties(zval *object TSRMLS_DC)
+#endif
 {
+  #if PHP_VERSION_ID >= 80000
+  HashTable *props = zend_std_get_properties(object);
+  #else
   HashTable *props = zend_std_get_properties(object TSRMLS_CC);
+  #endif
 
   return props;
 }
@@ -599,7 +612,7 @@ php_driver_default_materialized_view_compare(zval *obj1, zval *obj2 TSRMLS_DC)
   if (Z_OBJCE_P(obj1) != Z_OBJCE_P(obj2))
     return 1; /* different classes */
 
-  return Z_OBJ_HANDLE_P(obj1) != Z_OBJ_HANDLE_P(obj1);
+  return Z_OBJ_HANDLE_P(obj1) != Z_OBJ_HANDLE_P(obj2);
 }
 
 static void
@@ -621,7 +634,11 @@ php_driver_default_materialized_view_free(php5to7_zend_object_free *object TSRML
   }
   self->meta = NULL;
 
+  #if PHP_VERSION_ID >= 80000
+  zend_object_std_dtor(&self->std);
+  #else
   zend_object_std_dtor(&self->zval TSRMLS_CC);
+  #endif
   PHP5TO7_MAYBE_EFREE(self);
 }
 
@@ -655,10 +672,13 @@ void php_driver_define_DefaultMaterializedView(TSRMLS_D)
   php_driver_default_materialized_view_ce->create_object = php_driver_default_materialized_view_new;
 
   memcpy(&php_driver_default_materialized_view_handlers, zend_get_std_object_handlers(), sizeof(zend_object_handlers));
-  php_driver_default_materialized_view_handlers.get_properties  = php_driver_default_materialized_view_properties;
+  php_driver_default_materialized_view_handlers.get_properties = php_driver_default_materialized_view_properties;
 #if PHP_VERSION_ID >= 50400
-  php_driver_default_materialized_view_handlers.get_gc          = php_driver_type_default_materialized_view_gc;
+  php_driver_default_materialized_view_handlers.get_gc = php_driver_type_default_materialized_view_gc;
 #endif
+  /* compare_objects was removed in PHP 8 */
+#if PHP_VERSION_ID < 80000
   php_driver_default_materialized_view_handlers.compare_objects = php_driver_default_materialized_view_compare;
+#endif
   php_driver_default_materialized_view_handlers.clone_obj = NULL;
 }
